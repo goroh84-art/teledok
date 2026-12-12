@@ -14,3 +14,4 @@ local.properties
 # ключи подписи
 *.jks
 *.keystore
+keystore.properties

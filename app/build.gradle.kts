@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -15,11 +17,30 @@ android {
         versionName = "0.2"
     }
 
+    // Постоянный ключ подписи: без него новая версия не встанет поверх старой.
+    // Локально — файл keystore.properties (путь задаётся TELEDOK_KEYSTORE_PROPS или лежит в корне, в git не попадает).
+    // На GitHub — секреты KEYSTORE_BASE64 / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD (см. .github/workflows/release.yml).
+    val keyProps = Properties().apply {
+        val f = System.getenv("TELEDOK_KEYSTORE_PROPS")?.let { file(it) } ?: rootProject.file("keystore.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    val storePath = System.getenv("KEYSTORE_FILE") ?: keyProps.getProperty("storeFile")
+    val hasReleaseKey = storePath != null && file(storePath).exists()
+
+    signingConfigs {
+        if (hasReleaseKey) create("release") {
+            storeFile = file(storePath!!)
+            storePassword = System.getenv("KEYSTORE_PASSWORD") ?: keyProps.getProperty("storePassword")
+            keyAlias = System.getenv("KEY_ALIAS") ?: keyProps.getProperty("keyAlias")
+            keyPassword = System.getenv("KEY_PASSWORD") ?: keyProps.getProperty("keyPassword")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Для мастерской подписываем отладочным ключом — APK ставится напрямую, без Google Play.
-            signingConfig = signingConfigs.getByName("debug")
+            // Без ключа (например, в форке) собираем отладочным — APK всё равно ставится.
+            signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debug")
         }
     }
 
