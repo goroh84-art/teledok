@@ -1,0 +1,16 @@
+# сборка и кэши
+.gradle/
+.kotlin/
+build/
+app/build/
+.idea/
+*.iml
+captures/
+# локальные настройки (путь к SDK на конкретном ПК)
+local.properties
+# готовые APK выкладываются в Releases, не в код
+*.apk
+*.aab
+# ключи подписи
+*.jks
+*.keystore
