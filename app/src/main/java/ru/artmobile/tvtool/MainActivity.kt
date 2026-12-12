@@ -158,7 +158,7 @@ private fun SmallAction(icon: ImageVector, text: String, onClick: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, contentDescription = text, tint = MaterialTheme.colorScheme.primary)
-        Text(text, fontSize = 11.sp)
+        Text(text, fontSize = 11.sp, maxLines = 1, softWrap = false)
     }
 }
 
@@ -365,7 +365,7 @@ private fun DeviceHeader(vm: AppViewModel, onJournal: () -> Unit, onReboot: () -
                 SmallAction(Icons.Filled.Refresh, "Обновить", vm::loadApps)
                 SmallAction(Icons.Filled.List, "Журнал", onJournal)
                 SmallAction(Icons.Filled.Settings, "Перезагрузить", onReboot)
-                SmallAction(Icons.Filled.Close, "Отключиться", vm::disconnect)
+                SmallAction(Icons.Filled.Close, "Выйти", vm::disconnect)
             }
         }
     }
@@ -680,7 +680,7 @@ fun TerminalScreen(vm: AppViewModel) {
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             listOf(
                 "ℹ️ Инфо" to "getprop | grep -E 'ro.product|ro.build.version'",
-                "🧠 Память" to "free -m 2>/dev/null || head -5 /proc/meminfo",
+                "🧠 Память" to "awk '/^(MemTotal|MemFree|MemAvailable|Cached|SwapTotal|SwapFree):/ {printf \"%-13s %5d МБ\\n\", \$1, \$2/1024}' /proc/meminfo",
                 "💾 Диск" to "df -h",
                 "⚡ Процессы" to "top -n 1 -b 2>/dev/null | head -30",
                 "📜 Логи" to "logcat -d -t 300",

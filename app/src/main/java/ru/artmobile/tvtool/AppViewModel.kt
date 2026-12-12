@@ -94,7 +94,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var installing by mutableStateOf(false)
 
     // ---------- Терминал ----------
-    var terminal by mutableStateOf("Терминал телевизора. Сначала подключитесь на вкладке «ТВ».\n")
+    var terminal by mutableStateOf("Терминал телевизора. Сначала подключитесь на вкладке «Чистка».\n")
     var cwd by mutableStateOf("/")
     var terminalRunning by mutableStateOf(false)
     val history = mutableStateListOf<String>()
