@@ -14,7 +14,7 @@ data class CommandRequest(
 /** Совет ИИ по одному пакету. */
 data class AiPick(val action: String, val risk: Risk, val reason: String)
 
-/** Любой ИИ-провайдер: Claude, GigaChat… Каждый хранит свою историю диалога. */
+/** ИИ-движок (сейчас один — OpenRouter). Хранит свою историю диалога. */
 interface AiEngine {
     /** Отправить сообщение мастера. [execute] показывает команду мастеру и возвращает результат. */
     suspend fun send(
@@ -30,16 +30,6 @@ interface AiEngine {
     fun reset()
 }
 
-enum class Provider(val title: String) {
-    YANDEX("YandexGPT (Яндекс)"),
-    GIGACHAT("GigaChat (Сбер) — бесплатный лимит"),
-    CLAUDE("Claude (Anthropic) — платно"),
-}
-
-val CLAUDE_MODELS = listOf(
-    "claude-sonnet-5-5" to "Sonnet 5.5 — дешевле и быстрее",
-    "claude-opus-5-5" to "Opus 5.5 — умнее, дороже",
-)
 
 object AiPrompts {
     fun system(device: DeviceInfo?): String = """

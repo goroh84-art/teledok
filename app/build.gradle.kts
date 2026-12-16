@@ -13,8 +13,8 @@ android {
         applicationId = "ru.artmobile.tvtool"
         minSdk = 26          // Android 8.0+ на телефоне/планшете мастера
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2"
+        versionCode = 3
+        versionName = "0.3"
     }
 
     // Постоянный ключ подписи: без него новая версия не встанет поверх старой.
@@ -80,8 +80,6 @@ dependencies {
     // Создание ключа/сертификата ADB (та же линейка BouncyCastle, что у libadb)
     implementation("org.bouncycastle:bcpkix-jdk15to18:1.81")
 
-    // Официальный SDK Anthropic (Claude)
-    implementation("com.anthropic:anthropic-java:3.17.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

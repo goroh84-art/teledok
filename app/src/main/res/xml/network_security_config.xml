@@ -1,14 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Обычные соединения: только шифрованные, только системные сертификаты -->
+    <!-- Только шифрованные соединения и только системные сертификаты -->
     <base-config cleartextTrafficPermitted="false" />
-
-    <!-- GigaChat (Сбер) использует сертификат Минцифры. Доверяем ему ТОЛЬКО для доменов Сбера. -->
-    <domain-config cleartextTrafficPermitted="false">
-        <domain includeSubdomains="true">devices.sberbank.ru</domain>
-        <trust-anchors>
-            <certificates src="system" />
-            <certificates src="@raw/russian_trusted_root_ca" />
-        </trust-anchors>
-    </domain-config>
 </network-security-config>

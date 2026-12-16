@@ -64,19 +64,6 @@ class SafetyTest {
         assertEquals("short", AiPrompts.clip("short"))
     }
 
-    @Test fun gigaChatCommandParsing() {
-        val answer = "Проверим память.\n<cmd>adb shell free -m</cmd>\n<danger>нет</danger>\n<rollback>не требуется</rollback>"
-        val p = GigaChatEngine.parseCommand(answer)
-        assertEquals("Проверим память.", p.text)
-        assertEquals("free -m", p.request!!.command)
-        assertNull(p.request!!.danger)
-
-        val bad = GigaChatEngine.parseCommand("Удаляю.<cmd>pm uninstall --user 0 com.x</cmd><danger>нет</danger><rollback>-</rollback>")
-        assertNotNull("встроенная проверка сильнее мнения ИИ", bad.request!!.danger)
-
-        assertNull(GigaChatEngine.parseCommand("Просто ответ без команды").request)
-    }
-
     @Test fun parsePicksFromNoisyText() {
         val picks = AiPrompts.parsePicks("Вот список:\n[{\"package\":\"a.b\",\"action\":\"uninstall\",\"risk\":\"safe\",\"reason\":\"реклама\"}]\nГотово")
         assertEquals(Risk.SAFE, picks["a.b"]!!.risk)
@@ -106,13 +93,6 @@ class SafetyTest {
         assertEquals(4, TvAdb.utf8Boundary(b))
         assertEquals(2, TvAdb.utf8Boundary(b.copyOf(3)))
         assertEquals(3, TvAdb.utf8Boundary("abc".toByteArray()))
-    }
-
-    @Test fun yandexFinder() {
-        val page = "Облако b1gcloud000000000001 https://aistudio.yandex.cloud/platform/folders/b1gfolder00000000002/keys"
-        assertEquals(listOf("b1gfolder00000000002", "b1gcloud000000000001"), YandexFinder.folders(page))
-        assertEquals("AQVNabcdefghijklmnopqrstuvwxyz0123456789", YandexFinder.key("Секретный ключ: AQVNabcdefghijklmnopqrstuvwxyz0123456789 скопируйте"))
-        assertNull(YandexFinder.key("нет ключа"))
     }
 
     @Test fun catalogPicksRightApk() {

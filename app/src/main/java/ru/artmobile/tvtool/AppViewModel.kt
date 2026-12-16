@@ -100,71 +100,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val history = mutableStateListOf<String>()
 
     // ---------- ИИ ----------
-    var provider by mutableStateOf(runCatching { Provider.valueOf(prefs.getString("provider", "YANDEX")!!) }.getOrDefault(Provider.YANDEX))
-    var yaKey by mutableStateOf(prefs.getString("yaKey", "") ?: "")
-    var yaFolder by mutableStateOf(prefs.getString("yaFolder", "") ?: "")
-    var yaModel by mutableStateOf(prefs.getString("yaModel", YANDEX_MODELS[0].first) ?: YANDEX_MODELS[0].first)
-    var claudeKey by mutableStateOf(prefs.getString("apiKey", "") ?: "")
-    var claudeModel by mutableStateOf(prefs.getString("model", CLAUDE_MODELS[0].first) ?: CLAUDE_MODELS[0].first)
-    var gigaKey by mutableStateOf(prefs.getString("gigaKey", "") ?: "")
-    var gigaScope by mutableStateOf(prefs.getString("gigaScope", "GIGACHAT_API_PERS") ?: "GIGACHAT_API_PERS")
-    var gigaModel by mutableStateOf(prefs.getString("gigaModel", "GigaChat") ?: "GigaChat")
+    var orKey by mutableStateOf(prefs.getString("orKey", "") ?: "")
+    var orModel by mutableStateOf(prefs.getString("orModel", "") ?: "")
     var aiAuto by mutableStateOf(prefs.getBoolean("aiAuto", true))
     val chat = mutableStateListOf<ChatItem>()
     var chatBusy by mutableStateOf(false)
     var pending by mutableStateOf<PendingCommand?>(null)
     private var engine: AiEngine? = null
 
-    val aiReady: Boolean get() = when (provider) {
-        Provider.CLAUDE -> claudeKey.isNotBlank()
-        Provider.GIGACHAT -> gigaKey.isNotBlank()
-        Provider.YANDEX -> yaKey.isNotBlank() && yaFolder.isNotBlank()
-    }
-    val aiTitle: String get() = when (provider) {
-        Provider.CLAUDE -> "Claude " + (CLAUDE_MODELS.firstOrNull { it.first == claudeModel }?.second?.substringBefore(" —") ?: claudeModel)
-        Provider.GIGACHAT -> gigaModel
-        Provider.YANDEX -> YANDEX_MODELS.firstOrNull { it.first == yaModel }?.second?.substringBefore(" —") ?: yaModel
-    }
+    val aiReady: Boolean get() = orKey.isNotBlank() && orModel.isNotBlank()
+    val aiTitle: String get() = orModel.substringAfter('/').removeSuffix(":free")
 
-    fun saveSettings(
-        provider: Provider, claudeKey: String, claudeModel: String,
-        gigaKey: String, gigaScope: String, gigaModel: String, aiAuto: Boolean,
-        yaKey: String, yaFolder: String, yaModel: String,
-    ) {
-        this.yaKey = yaKey.trim()
-        this.yaFolder = yaFolder.trim()
-        this.yaModel = yaModel
-        this.provider = provider
-        this.claudeKey = claudeKey.trim()
-        this.claudeModel = claudeModel
-        this.gigaKey = gigaKey.trim()
-        this.gigaScope = gigaScope
-        this.gigaModel = gigaModel.trim().ifEmpty { "GigaChat" }
+    fun saveSettings(orKey: String, orModel: String, aiAuto: Boolean) {
+        this.orKey = orKey.trim()
+        this.orModel = orModel.trim()
         this.aiAuto = aiAuto
         prefs.edit()
-            .putString("provider", provider.name)
-            .putString("apiKey", this.claudeKey).putString("model", claudeModel)
-            .putString("gigaKey", this.gigaKey).putString("gigaScope", gigaScope).putString("gigaModel", this.gigaModel)
-            .putString("yaKey", this.yaKey).putString("yaFolder", this.yaFolder).putString("yaModel", yaModel)
+            .putString("orKey", this.orKey).putString("orModel", this.orModel)
             .putBoolean("aiAuto", aiAuto)
+            // ключи прежних провайдеров больше не нужны — не храним их на телефоне
+            .remove("provider").remove("apiKey").remove("model")
+            .remove("gigaKey").remove("gigaScope").remove("gigaModel")
+            .remove("yaKey").remove("yaFolder").remove("yaModel")
             .apply()
         engine = null
         chat.clear()
     }
 
-    private fun engine(): AiEngine = engine ?: when (provider) {
-        Provider.CLAUDE -> ClaudeEngine(claudeKey, claudeModel)
-        Provider.GIGACHAT -> GigaChatEngine(gigaKey, gigaScope, gigaModel)
-        Provider.YANDEX -> YandexGptEngine(yaKey, yaFolder, yaModel)
-    }.also { engine = it }
+    private fun engine(): AiEngine = engine ?: OpenRouterEngine(orKey, orModel).also { engine = it }
 
-    /** Проверить ключ YandexGPT коротким запросом. */
-    suspend fun yandexPing(key: String, folder: String, model: String): Result<String> =
-        runCatching { YandexGptEngine(key.trim(), folder.trim(), model).ping() }
-
-    /** Проверить ключ GigaChat и получить список моделей. */
-    suspend fun gigaModels(key: String, scope: String): Result<List<String>> =
-        runCatching { GigaChatEngine(key.trim(), scope, "GigaChat").models() }
+    /** Проверить ключ OpenRouter и получить модели, которые умеют выполнять команды. */
+    suspend fun openRouterCheck(key: String): Result<Pair<OrKeyInfo, List<OrModel>>> = runCatching {
+        OpenRouterEngine.checkKey(key) to OpenRouterEngine.models(key)
+    }
 
     // ================= Подключение =================
 

@@ -392,7 +392,7 @@ private fun AiStrip(vm: AppViewModel) {
             )
             Text(
                 if (vm.aiReady) "ИИ уточнит, что можно удалить именно на этой модели"
-                else "Подключите YandexGPT на вкладке «ИИ». Без ИИ работает встроенная база.",
+                else "Подключите OpenRouter на вкладке «ИИ». Без ИИ работает встроенная база.",
                 fontSize = 12.sp, color = Color.Gray,
             )
         }
@@ -749,7 +749,7 @@ fun AiScreen(vm: AppViewModel) {
                     Column(Modifier.padding(14.dp)) {
                         Text("Подключите ИИ", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         Text(
-                            "YandexGPT (Яндекс), GigaChat (Сбер) или Claude.\n" +
+                            "Через OpenRouter: один ключ, сотни моделей, есть бесплатные.\n" +
                                 "Без ИИ работают чистка по встроенной базе, установка и терминал.",
                             fontSize = 13.sp, color = Color.LightGray,
                         )
@@ -829,183 +829,90 @@ private fun ChatBubble(item: ChatItem) {
 
 @Composable
 private fun SettingsDialog(vm: AppViewModel, onClose: () -> Unit) {
-    var provider by remember { mutableStateOf(vm.provider) }
-    var claudeKey by remember { mutableStateOf(vm.claudeKey) }
-    var claudeModel by remember { mutableStateOf(vm.claudeModel) }
-    var gigaKey by remember { mutableStateOf(vm.gigaKey) }
-    var gigaScope by remember { mutableStateOf(vm.gigaScope) }
-    var gigaModel by remember { mutableStateOf(vm.gigaModel) }
-    var gigaModels by remember { mutableStateOf<List<String>>(emptyList()) }
     var checkMsg by remember { mutableStateOf("") }
     var checking by remember { mutableStateOf(false) }
     var aiAuto by remember { mutableStateOf(vm.aiAuto) }
-    var yaKey by remember { mutableStateOf(vm.yaKey) }
-    var yaFolder by remember { mutableStateOf(vm.yaFolder) }
-    var yaModel by remember { mutableStateOf(vm.yaModel) }
+    var orKey by remember { mutableStateOf(vm.orKey) }
+    var orModel by remember { mutableStateOf(vm.orModel) }
+    var orModels by remember { mutableStateOf<List<OrModel>>(emptyList()) }
+    var orFilter by remember { mutableStateOf("") }
+    var orShowPaid by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    var yandexLogin by remember { mutableStateOf(false) }
-    if (yandexLogin) YandexConnectDialog(
-        onClose = { yandexLogin = false },
-        onFound = { folders, key ->
-            yandexLogin = false
-            checking = true; checkMsg = "Нашёл ключ, проверяю…"
-            scope.launch {
-                var lastError: Throwable? = null
-                var ok: String? = null
-                // У облака и каталога ID похожи — пробуем все найденные, пока ключ не заработает
-                for (f in folders) {
-                    val r = vm.yandexPing(key, f, yaModel)
-                    if (r.isSuccess) { ok = f; break } else lastError = r.exceptionOrNull()
-                }
-                yaKey = key
-                if (ok != null) {
-                    yaFolder = ok
-                    vm.saveSettings(Provider.YANDEX, claudeKey, claudeModel, gigaKey, gigaScope, gigaModel, aiAuto, key, ok, yaModel)
-                    provider = Provider.YANDEX
-                    checkMsg = "Подключено ✅ YandexGPT готов к работе."
-                } else {
-                    yaFolder = folders.firstOrNull().orEmpty()
-                    // Ключ сохраняем всё равно: после привязки оплаты хватит нажать «Проверить ключ»
-                    vm.saveSettings(Provider.YANDEX, claudeKey, claudeModel, gigaKey, gigaScope, gigaModel, aiAuto, key, yaFolder, yaModel)
-                    provider = Provider.YANDEX
-                    checkMsg = "Ошибка: ключ создан и сохранён, но YandexGPT пока не отвечает. ${lastError?.message.orEmpty()}\n" +
-                        "Когда исправите — откройте «Ввести ключ вручную» и нажмите «Проверить ключ». Создавать ключ заново не нужно."
-                }
-                checking = false
-            }
-        },
-    )
 
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Настройки ИИ") },
+        title = { Text("ИИ через OpenRouter") },
         text = {
             Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
-                Provider.entries.forEach { p ->
-                    Row(Modifier.fillMaxWidth().clickable { provider = p }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = provider == p, onClick = { provider = p })
-                        Text(p.title)
-                    }
-                }
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                if (provider == Provider.YANDEX) {
-                    YANDEX_MODELS.forEach { (id, title) ->
-                        Row(Modifier.fillMaxWidth().clickable { yaModel = id }, verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = yaModel == id, onClick = { yaModel = id })
-                            Text(title, fontSize = 13.sp)
-                        }
-                    }
-                    Button(
-                        onClick = { yandexLogin = true }, enabled = !checking,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFC3F1D)),
-                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(52.dp),
-                    ) { Text(if (checking) "Проверяю ключ…" else "Войти через Яндекс ID", fontSize = 16.sp, color = Color.White) }
                     Text(
-                        "Сайт Яндекса откроется прямо здесь. Войдите и нажмите «Создать API-ключ» → «Создать». " +
-                            "Приложение само заберёт ключ и подключит YandexGPT. Yandex Cloud платный: " +
-                            "при первом входе Яндекс попросит создать облако и платёжный аккаунт.",
-                        fontSize = 12.sp, color = Color.LightGray, modifier = Modifier.padding(top = 6.dp),
-                    )
-                    if (checkMsg.isNotEmpty()) Text(checkMsg, fontSize = 13.sp, color = if (checkMsg.startsWith("Ошибка")) Red else Green)
-                    var manual by remember { mutableStateOf(false) }
-                    TextButton(onClick = { manual = !manual }) { Text(if (manual) "Скрыть ручной ввод" else "Ввести ключ вручную") }
-                    if (manual) {
-                        OutlinedTextField(
-                            value = yaFolder, onValueChange = { yaFolder = it.trim() }, singleLine = true,
-                            label = { Text("ID каталога (b1g…)") }, modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = yaKey, onValueChange = { yaKey = it }, singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            label = { Text("Секретный API-ключ") }, modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                checking = true; checkMsg = ""
-                                scope.launch {
-                                    vm.yandexPing(yaKey, yaFolder, yaModel)
-                                        .onSuccess { checkMsg = "Ключ работает ✅ Нажмите «Сохранить»." }
-                                        .onFailure { checkMsg = "Ошибка: ${it.message}" }
-                                    checking = false
-                                }
-                            },
-                            enabled = yaKey.isNotBlank() && yaFolder.isNotBlank() && !checking, modifier = Modifier.fillMaxWidth(),
-                        ) { Text(if (checking) "Проверяю…" else "Проверить ключ") }
-                    }
-                } else if (provider == Provider.GIGACHAT) {
-                    Text(
-                        "Где взять ключ (бесплатно):\n" +
-                            "1. developers.sber.ru → GigaChat API → войти по Сбер ID.\n" +
-                            "2. Создать проект GigaChat API.\n" +
-                            "3. В настройках проекта нажать «Получить ключ» и скопировать «Ключ авторизации».",
+                        "Где взять ключ:\n" +
+                            "1. openrouter.ai → войти (Google или почта).\n" +
+                            "2. Меню → Keys → Create Key → скопировать ключ (sk-or-…).\n" +
+                            "Бесплатные модели работают без оплаты, но с дневным лимитом запросов. " +
+                            "Российские карты OpenRouter не принимает.",
                         fontSize = 12.sp, color = Color.LightGray,
                     )
                     OutlinedTextField(
-                        value = gigaKey, onValueChange = { gigaKey = it }, singleLine = true,
+                        value = orKey, onValueChange = { orKey = it }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
-                        label = { Text("Ключ авторизации GigaChat") }, modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Ключ OpenRouter") }, modifier = Modifier.fillMaxWidth(),
                     )
-                    Text("Доступ:", fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
-                    listOf(
-                        "GIGACHAT_API_PERS" to "Физлицо (бесплатный лимит)",
-                        "GIGACHAT_API_B2B" to "ИП / юрлицо, пакеты",
-                        "GIGACHAT_API_CORP" to "ИП / юрлицо, оплата по факту",
-                    ).forEach { (id, title) ->
-                        Row(Modifier.fillMaxWidth().clickable { gigaScope = id }, verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = gigaScope == id, onClick = { gigaScope = id })
-                            Text(title, fontSize = 13.sp)
-                        }
-                    }
                     OutlinedButton(
                         onClick = {
                             checking = true; checkMsg = ""
                             scope.launch {
-                                vm.gigaModels(gigaKey, gigaScope)
-                                    .onSuccess { gigaModels = it; checkMsg = "Ключ работает ✅ Выберите модель:" }
+                                vm.openRouterCheck(orKey)
+                                    .onSuccess { (info, models) ->
+                                        orModels = models
+                                        val free = models.count { it.free }
+                                        checkMsg = "Ключ работает ✅ Моделей с командами: ${models.size}, бесплатных: $free. " +
+                                            (if (info.freeTier) "Счёт не пополнен — доступны только бесплатные. " else "") +
+                                            "Выберите модель:"
+                                        if (orModel.isBlank()) orModel = models.firstOrNull { it.free }?.id.orEmpty()
+                                    }
                                     .onFailure { checkMsg = "Ошибка: ${it.message}" }
                                 checking = false
                             }
                         },
-                        enabled = gigaKey.isNotBlank() && !checking, modifier = Modifier.fillMaxWidth(),
-                    ) { Text(if (checking) "Проверяю…" else "Проверить ключ") }
+                        enabled = orKey.isNotBlank() && !checking, modifier = Modifier.fillMaxWidth(),
+                    ) { Text(if (checking) "Проверяю…" else "Проверить ключ и загрузить модели") }
                     if (checkMsg.isNotEmpty()) Text(checkMsg, fontSize = 12.sp, color = if (checkMsg.startsWith("Ошибка")) Red else Green)
-                    (gigaModels.ifEmpty { listOf(gigaModel) }).forEach { m ->
-                        Row(Modifier.fillMaxWidth().clickable { gigaModel = m }, verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = gigaModel == m, onClick = { gigaModel = m })
-                            Text(m, fontSize = 13.sp)
+                    if (orModels.isNotEmpty()) {
+                        OutlinedTextField(
+                            value = orFilter, onValueChange = { orFilter = it }, singleLine = true,
+                            label = { Text("Поиск модели (qwen, deepseek, gemini…)") }, modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(Modifier.fillMaxWidth().clickable { orShowPaid = !orShowPaid }, verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = orShowPaid, onCheckedChange = { orShowPaid = it })
+                            Text("Показывать платные", fontSize = 13.sp)
                         }
+                        orModels
+                            .filter { (orShowPaid || it.free) && (orFilter.isBlank() || it.id.contains(orFilter.trim(), true) || it.name.contains(orFilter.trim(), true)) }
+                            .take(60)
+                            .forEach { m ->
+                                Row(Modifier.fillMaxWidth().clickable { orModel = m.id }, verticalAlignment = Alignment.CenterVertically) {
+                                    RadioButton(selected = orModel == m.id, onClick = { orModel = m.id })
+                                    Column {
+                                        Text(m.name + if (m.free) "  · бесплатно" else "", fontSize = 13.sp)
+                                        Text(m.id, fontSize = 10.sp, color = Color.Gray)
+                                    }
+                                }
+                            }
+                    } else if (orModel.isNotBlank()) {
+                        Text("Выбрана модель: $orModel", fontSize = 12.sp)
                     }
-                } else {
-                    Text(
-                        "Ключ Anthropic API (sk-ant-…), платно. Anthropic официально не работает в России.",
-                        fontSize = 12.sp, color = Color.LightGray,
-                    )
-                    OutlinedTextField(
-                        value = claudeKey, onValueChange = { claudeKey = it }, singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        label = { Text("Ключ Claude") }, modifier = Modifier.fillMaxWidth(),
-                    )
-                    CLAUDE_MODELS.forEach { (id, title) ->
-                        Row(Modifier.fillMaxWidth().clickable { claudeModel = id }, verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = claudeModel == id, onClick = { claudeModel = id })
-                            Text(title, fontSize = 13.sp)
-                        }
-                    }
-                }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Проверять список ИИ сразу при подключении", fontSize = 13.sp)
-                        Text("Ключи хранятся только на этом телефоне", fontSize = 11.sp, color = Color.Gray)
+                        Text("Ключ хранится только на этом телефоне", fontSize = 11.sp, color = Color.Gray)
                     }
                     Switch(checked = aiAuto, onCheckedChange = { aiAuto = it })
                 }
             }
         },
         confirmButton = {
-            Button(onClick = {
-                vm.saveSettings(provider, claudeKey, claudeModel, gigaKey, gigaScope, gigaModel, aiAuto, yaKey, yaFolder, yaModel); onClose()
-            }) { Text("Сохранить") }
+            Button(onClick = { vm.saveSettings(orKey, orModel, aiAuto); onClose() }, enabled = orModel.isNotBlank() || orKey.isBlank()) { Text("Сохранить") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Отмена") } },
     )
