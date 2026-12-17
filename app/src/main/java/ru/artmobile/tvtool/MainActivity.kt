@@ -179,6 +179,7 @@ fun CleanScreen(vm: AppViewModel) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(12.dp)) {
             item {
                 DeviceHeader(vm, onJournal = { showJournal = true }, onReboot = { askReboot = true })
+                if (vm.returned.isNotEmpty()) ReturnedBanner(vm)
                 AiStrip(vm)
                 if (vm.loadingApps && vm.apps.isEmpty()) {
                     Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -232,6 +233,21 @@ fun CleanScreen(vm: AppViewModel) {
         AlertDialog(
             onDismissRequest = { showJournal = false },
             confirmButton = { TextButton(onClick = { showJournal = false }) { Text("Закрыть") } },
+            dismissButton = {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val scope = rememberCoroutineScope()
+                TextButton(onClick = {
+                    scope.launch {
+                        val text = vm.buildReport()
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(android.content.Intent.EXTRA_SUBJECT, "ТелеДок: отчёт")
+                            putExtra(android.content.Intent.EXTRA_TEXT, text)
+                        }
+                        ctx.startActivity(android.content.Intent.createChooser(send, "Отправить отчёт"))
+                    }
+                }) { Text("Отправить отчёт") }
+            },
             title = { Text("Журнал действий") },
             text = {
                 SelectionContainer {
@@ -366,6 +382,30 @@ private fun DeviceHeader(vm: AppViewModel, onJournal: () -> Unit, onReboot: () -
                 SmallAction(Icons.Filled.List, "Журнал", onJournal)
                 SmallAction(Icons.Filled.Settings, "Перезагрузить", onReboot)
                 SmallAction(Icons.Filled.Close, "Выйти", vm::disconnect)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReturnedBanner(vm: AppViewModel) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF4A2A12)),
+        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text("⚠️ Вернулись приложения: ${vm.returned.size}", fontWeight = FontWeight.Bold)
+            Text(
+                vm.returned.joinToString(", ") { AppLooks.of(it, JunkDb.lookup(it)).title },
+                fontSize = 13.sp, color = Color(0xFFE0C9B0),
+            )
+            Text(
+                "ТВ поставил их заново. Удаление их не держит — отключу, тогда система не будет их переустанавливать. " +
+                    "Кто их вернул — записано в журнал.",
+                fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(top = 4.dp),
+            )
+            Button(onClick = vm::removeReturnedAgain, enabled = !vm.busyAction, modifier = Modifier.padding(top = 8.dp)) {
+                Text("Убрать снова")
             }
         }
     }

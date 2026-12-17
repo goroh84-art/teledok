@@ -69,6 +69,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val adb = TvAdb(app)
     private val journalFile = File(app.filesDir, "journal.txt")
+    /** Что пользователь убрал на каждом ТВ — чтобы заметить, если оно вернётся. */
+    private val guardPrefs = app.getSharedPreferences("guard", Context.MODE_PRIVATE)
+    /** Приложения, которые были убраны, но снова появились на ТВ. */
+    var returned by mutableStateOf<List<String>>(emptyList())
+    private val reportedReturned = mutableSetOf<String>()
 
     // ---------- Подключение ----------
     var ip by mutableStateOf(prefs.getString("ip", "") ?: "")
@@ -159,6 +164,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (result.getOrDefault(false)) {
                 conn = ConnState.CONNECTED
                 connMessage = ""
+                journal("ПОДКЛЮЧЕНО")
                 terminal += "\n— Подключено к $host —\n"
                 aiPicks = emptyMap()
                 autoSelectPending = true
@@ -175,6 +181,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         "этот ТВ требует сопряжения по коду. Включите обычную «Отладку по сети» (порт 5555) или один раз выполните «adb tcpip 5555» с компьютера."
                     else -> err.message ?: err.javaClass.simpleName
                 }
+                journal("НЕ ПОДКЛЮЧИЛОСЬ к $host: ${err?.javaClass?.simpleName ?: "нет подтверждения"} ${err?.message.orEmpty().take(100)}")
             }
         }
     }
@@ -220,6 +227,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 memory = memText,
                 storage = storage,
             )
+            device?.let { journal("ТВ: ${it.title}, Android ${it.android}, прошивка ${it.build}, ${it.platform}") }
         }.onFailure { notice = "Не удалось прочитать данные ТВ: ${it.message}" }
     }
 
@@ -247,6 +255,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val installed = system + third
                 val removed = withRemoved - installed
                 saveDeviceSnapshot(system, third, disabled, removed)
+                checkReturned(installed, disabled)
                 apps = (installed + removed).sorted().map { p ->
                     AppEntry(
                         pkg = p,
@@ -357,6 +366,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val out = runCatching { sh("pm uninstall -k --user 0 $p 2>&1") }.getOrElse { it.message ?: "ошибка" }
                     if (isOk(out)) {
                         ok++
+                        guard(p, true)
                         journal("УДАЛЕНО $p → ок")
                         continue
                     }
@@ -364,6 +374,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val out2 = runCatching { sh("pm disable-user --user 0 $p 2>&1") }.getOrElse { it.message ?: "ошибка" }
                     if (isOk(out2)) {
                         disabledInstead++
+                        guard(p, true)
                         journal("УДАЛЕНО $p → не дал удалить (${out.trim().take(80)}), ОТКЛЮЧЕНО")
                     } else {
                         failed += "$title: ${out.trim().take(100)}"
@@ -371,7 +382,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 } else {
                     val out = runCatching { sh("pm disable-user --user 0 $p 2>&1") }.getOrElse { it.message ?: "ошибка" }
-                    if (isOk(out)) ok++ else failed += "$title: ${out.trim().take(100)}"
+                    if (isOk(out)) { ok++; guard(p, true) } else failed += "$title: ${out.trim().take(100)}"
                     journal("ОТКЛЮЧЕНО $p → ${if (isOk(out)) "ок" else out.trim().take(120)}")
                 }
             }
@@ -400,6 +411,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (a.state == AppState.REMOVED) sh("pm path ${a.pkg} 2>/dev/null").contains("package:")
                 else !parsePkgs(sh("pm list packages -d")).contains(a.pkg)
             }.getOrDefault(false)
+            if (back) guard(a.pkg, false)
             journal("ВОЗВРАЩЕНО ${a.pkg} → ${if (back) "ок" else "не вернулось: " + out.trim().take(100)}")
             busyAction = false
             notice = "${a.look.title}: " + when {
@@ -427,6 +439,72 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             apps = emptyList()
             connMessage = "ТВ перезагружается. Через минуту нажмите «Подключиться» снова."
         }
+    }
+
+    // ---------- Защита от возврата ----------
+
+    private fun deviceKey(): String = device?.let { "${it.brand}_${it.model}" }?.takeIf { it.isNotBlank() && it != "_" } ?: ip
+
+    private fun guarded(): Set<String> = guardPrefs.getStringSet(deviceKey(), emptySet())?.toSet() ?: emptySet()
+
+    private fun guard(pkg: String, on: Boolean) {
+        val now = guarded().let { if (on) it + pkg else it - pkg }
+        guardPrefs.edit().putStringSet(deviceKey(), now).apply()
+    }
+
+    /** Кто поставил/обновил приложение и когда — по этому видно, кто его вернул. */
+    private suspend fun whoInstalled(pkg: String): String = runCatching {
+        sh("dumpsys package $pkg | grep -E 'installerPackageName|lastUpdateTime|versionName|enabled=' | head -6")
+            .lines().map { it.trim() }.filter { it.isNotEmpty() }
+            .joinToString("; ") { l ->
+                if (l.startsWith("User 0:")) "enabled=" + l.substringAfter("enabled=").substringBefore(' ') else l
+            }
+    }.getOrDefault("нет данных")
+
+    private suspend fun checkReturned(installed: Set<String>, disabled: Set<String>) {
+        val back = guarded().filter { it in installed && it !in disabled }.sorted()
+        returned = back
+        for (p in back) if (reportedReturned.add(p)) journal("ВЕРНУЛОСЬ $p → ${whoInstalled(p)}")
+    }
+
+    /** Убрать вернувшиеся приложения снова. Удаление их не удержало — теперь отключаем:
+     *  отключённое приложение остаётся «установленным», и система не ставит его заново. */
+    fun removeReturnedAgain() {
+        val pkgs = returned
+        if (pkgs.isEmpty()) return
+        busyAction = true
+        viewModelScope.launch {
+            var ok = 0
+            for (p in pkgs) {
+                val out = runCatching { sh("pm disable-user --user 0 $p 2>&1") }.getOrElse { it.message ?: "ошибка" }
+                val good = out.contains("disabled", true)
+                if (good) ok++
+                journal("СНОВА ОТКЛЮЧЕНО $p → ${if (good) "ок" else out.trim().take(120)}")
+            }
+            reportedReturned.removeAll(pkgs.toSet())
+            busyAction = false
+            notice = "Снова отключено: $ok из ${pkgs.size}. Перезагрузите ТВ кнопкой «Перезагрузить» и через день " +
+                "подключитесь ещё раз — ТелеДок проверит, не вернулись ли они."
+            loadApps()
+        }
+    }
+
+    /** Отчёт для разработчика: ТВ, журнал и что сейчас с убранными приложениями. */
+    suspend fun buildReport(): String = buildString {
+        appendLine("ТелеДок ${BuildConfig.VERSION_NAME} — отчёт")
+        appendLine("Телефон: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}")
+        device?.let { appendLine("ТВ: ${it.title} | Android ${it.android} (SDK ${it.sdk}) | ${it.build} | ${it.platform}") }
+        if (conn == ConnState.CONNECTED) {
+            val g = guarded().sorted()
+            appendLine("\n== Убранные приложения сейчас (${g.size}) ==")
+            for (p in g) appendLine("$p: ${if (sh("pm path $p 2>/dev/null").contains("package:")) whoInstalled(p) else "удалено"}")
+            appendLine("\n== Системные установщики и обновлялки ==")
+            appendLine(runCatching {
+                sh("pm list packages | grep -i -E 'setup|market|store|update|ota|vending|installer' | sed 's/package://' | sort")
+            }.getOrDefault("").trim())
+        } else appendLine("\n(ТВ не подключён — состояние приложений не проверено)")
+        appendLine("\n== Журнал (последние 400 строк) ==")
+        append(runCatching { journalFile.readLines().takeLast(400).joinToString("\n") }.getOrDefault("пусто"))
     }
 
     private fun journal(line: String) {

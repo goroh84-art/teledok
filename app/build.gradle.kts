@@ -13,8 +13,8 @@ android {
         applicationId = "ru.artmobile.tvtool"
         minSdk = 26          // Android 8.0+ на телефоне/планшете мастера
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3"
+        versionCode = 4
+        versionName = "0.4"
     }
 
     // Постоянный ключ подписи: без него новая версия не встанет поверх старой.
@@ -49,7 +49,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
 
     packaging {
         resources {
